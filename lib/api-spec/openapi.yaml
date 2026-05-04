@@ -1,22 +1,26 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: CreatorLink AI API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
-    description: Health operations
+  - name: campaigns
+  - name: instagram
+  - name: analytics
+  - name: ai
+  - name: links
+  - name: subscriptions
+  - name: webhooks
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +28,304 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /campaigns:
+    get:
+      operationId: listCampaigns
+      tags: [campaigns]
+      summary: List all campaigns
+      responses:
+        "200":
+          description: Campaign list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Campaign"
+    post:
+      operationId: createCampaign
+      tags: [campaigns]
+      summary: Create a campaign
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCampaignBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Campaign"
+
+  /campaigns/{id}:
+    get:
+      operationId: getCampaign
+      tags: [campaigns]
+      summary: Get a campaign
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Campaign
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Campaign"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      operationId: updateCampaign
+      tags: [campaigns]
+      summary: Update a campaign
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCampaignBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Campaign"
+    delete:
+      operationId: deleteCampaign
+      tags: [campaigns]
+      summary: Delete a campaign
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+
+  /campaigns/{id}/toggle:
+    post:
+      operationId: toggleCampaign
+      tags: [campaigns]
+      summary: Toggle campaign active/inactive
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Toggled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Campaign"
+
+  /campaigns/{id}/analytics:
+    get:
+      operationId: getCampaignAnalytics
+      tags: [campaigns]
+      summary: Get analytics for a campaign
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Analytics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CampaignAnalytics"
+
+  /instagram/accounts:
+    get:
+      operationId: listInstagramAccounts
+      tags: [instagram]
+      summary: List connected Instagram accounts
+      responses:
+        "200":
+          description: List
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/InstagramAccount"
+    post:
+      operationId: connectInstagramAccount
+      tags: [instagram]
+      summary: Connect an Instagram account via Meta OAuth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectInstagramBody"
+      responses:
+        "201":
+          description: Connected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InstagramAccount"
+
+  /instagram/accounts/{id}:
+    delete:
+      operationId: disconnectInstagramAccount
+      tags: [instagram]
+      summary: Disconnect an Instagram account
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Disconnected
+
+  /dashboard/stats:
+    get:
+      operationId: getDashboardStats
+      tags: [analytics]
+      summary: Get dashboard summary stats
+      responses:
+        "200":
+          description: Stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardStats"
+
+  /dashboard/activity:
+    get:
+      operationId: getRecentActivity
+      tags: [analytics]
+      summary: Get recent activity feed
+      responses:
+        "200":
+          description: Activity
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ActivityItem"
+
+  /ai/generate-copy:
+    post:
+      operationId: generateAiCopy
+      tags: [ai]
+      summary: Generate AI DM copy suggestions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateCopyBody"
+      responses:
+        "200":
+          description: Generated copy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GeneratedCopy"
+
+  /links:
+    get:
+      operationId: listShortLinks
+      tags: [links]
+      summary: List short links
+      responses:
+        "200":
+          description: Links
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ShortLink"
+
+  /subscriptions/current:
+    get:
+      operationId: getCurrentSubscription
+      tags: [subscriptions]
+      summary: Get current subscription and usage
+      responses:
+        "200":
+          description: Subscription
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Subscription"
+
+  /webhooks/instagram:
+    get:
+      operationId: verifyInstagramWebhook
+      tags: [webhooks]
+      summary: Meta webhook verification challenge
+      parameters:
+        - name: hub.mode
+          in: query
+          schema:
+            type: string
+        - name: hub.verify_token
+          in: query
+          schema:
+            type: string
+        - name: hub.challenge
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Verification challenge response
+          content:
+            text/plain:
+              schema:
+                type: string
+    post:
+      operationId: receiveInstagramWebhook
+      tags: [webhooks]
+      summary: Receive Instagram comment events
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookAck"
+
 components:
   schemas:
     HealthStatus:
@@ -31,6 +333,378 @@ components:
       properties:
         status:
           type: string
-      required:
-        - status
+      required: [status]
 
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required: [error]
+
+    Campaign:
+      type: object
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+        instagramAccountId:
+          type: string
+          nullable: true
+        name:
+          type: string
+        postId:
+          type: string
+        keyword:
+          type: string
+        destinationUrl:
+          type: string
+        publicReplyText:
+          type: string
+        dmMessageText:
+          type: string
+        status:
+          type: string
+          enum: [active, inactive]
+        utmParams:
+          type: string
+          nullable: true
+        shortCode:
+          type: string
+          nullable: true
+        commentsCount:
+          type: integer
+        dmsSentCount:
+          type: integer
+        clicksCount:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - userId
+        - name
+        - postId
+        - keyword
+        - destinationUrl
+        - publicReplyText
+        - dmMessageText
+        - status
+        - commentsCount
+        - dmsSentCount
+        - clicksCount
+        - createdAt
+        - updatedAt
+
+    CreateCampaignBody:
+      type: object
+      properties:
+        instagramAccountId:
+          type: string
+          nullable: true
+        name:
+          type: string
+        postId:
+          type: string
+        keyword:
+          type: string
+        destinationUrl:
+          type: string
+        publicReplyText:
+          type: string
+        dmMessageText:
+          type: string
+        utmParams:
+          type: string
+          nullable: true
+      required:
+        - name
+        - postId
+        - keyword
+        - destinationUrl
+        - publicReplyText
+        - dmMessageText
+
+    UpdateCampaignBody:
+      type: object
+      properties:
+        name:
+          type: string
+        postId:
+          type: string
+        keyword:
+          type: string
+        destinationUrl:
+          type: string
+        publicReplyText:
+          type: string
+        dmMessageText:
+          type: string
+        status:
+          type: string
+          enum: [active, inactive]
+        utmParams:
+          type: string
+          nullable: true
+
+    CampaignAnalytics:
+      type: object
+      properties:
+        campaignId:
+          type: string
+        commentsReceived:
+          type: integer
+        dmsSent:
+          type: integer
+        dmsFailed:
+          type: integer
+        linkClicks:
+          type: integer
+        clickThroughRate:
+          type: number
+        dailyData:
+          type: array
+          items:
+            $ref: "#/components/schemas/DailyDataPoint"
+        topKeyword:
+          type: string
+          nullable: true
+      required:
+        - campaignId
+        - commentsReceived
+        - dmsSent
+        - dmsFailed
+        - linkClicks
+        - clickThroughRate
+        - dailyData
+
+    DailyDataPoint:
+      type: object
+      properties:
+        date:
+          type: string
+        comments:
+          type: integer
+        dms:
+          type: integer
+        clicks:
+          type: integer
+      required: [date, comments, dms, clicks]
+
+    InstagramAccount:
+      type: object
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+        instagramAccountId:
+          type: string
+        username:
+          type: string
+        profilePicture:
+          type: string
+          nullable: true
+        pageId:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [connected, expired, error]
+        connectedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - userId
+        - instagramAccountId
+        - username
+        - status
+        - connectedAt
+
+    ConnectInstagramBody:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        instagramAccountId:
+          type: string
+        username:
+          type: string
+        pageId:
+          type: string
+          nullable: true
+        profilePicture:
+          type: string
+          nullable: true
+      required:
+        - accessToken
+        - instagramAccountId
+        - username
+
+    DashboardStats:
+      type: object
+      properties:
+        totalCampaigns:
+          type: integer
+        activeCampaigns:
+          type: integer
+        totalComments:
+          type: integer
+        totalDmsSent:
+          type: integer
+        totalClicks:
+          type: integer
+        conversionRate:
+          type: number
+        dmsThisMonth:
+          type: integer
+        dmsLimit:
+          type: integer
+      required:
+        - totalCampaigns
+        - activeCampaigns
+        - totalComments
+        - totalDmsSent
+        - totalClicks
+        - conversionRate
+        - dmsThisMonth
+        - dmsLimit
+
+    ActivityItem:
+      type: object
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [comment_received, dm_sent, dm_failed, link_clicked]
+        campaignName:
+          type: string
+        keyword:
+          type: string
+          nullable: true
+        timestamp:
+          type: string
+          format: date-time
+        details:
+          type: string
+          nullable: true
+      required:
+        - id
+        - type
+        - campaignName
+        - timestamp
+
+    GenerateCopyBody:
+      type: object
+      properties:
+        offerType:
+          type: string
+        targetAudience:
+          type: string
+        tone:
+          type: string
+        linkPurpose:
+          type: string
+      required:
+        - offerType
+        - targetAudience
+        - tone
+        - linkPurpose
+
+    GeneratedCopy:
+      type: object
+      properties:
+        dmMessages:
+          type: array
+          items:
+            type: string
+        publicReplies:
+          type: array
+          items:
+            type: string
+        keywords:
+          type: array
+          items:
+            type: string
+        followUpMessages:
+          type: array
+          items:
+            type: string
+      required:
+        - dmMessages
+        - publicReplies
+        - keywords
+        - followUpMessages
+
+    ShortLink:
+      type: object
+      properties:
+        id:
+          type: string
+        campaignId:
+          type: string
+          nullable: true
+        shortCode:
+          type: string
+        originalUrl:
+          type: string
+        clicks:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - shortCode
+        - originalUrl
+        - clicks
+        - createdAt
+
+    Subscription:
+      type: object
+      properties:
+        plan:
+          type: string
+          enum: [free, starter, pro, agency]
+        status:
+          type: string
+          enum: [active, cancelled, past_due]
+        dmsUsed:
+          type: integer
+        dmsLimit:
+          type: integer
+        campaignsUsed:
+          type: integer
+        campaignsLimit:
+          type: integer
+        accountsUsed:
+          type: integer
+        accountsLimit:
+          type: integer
+        renewsAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+        - plan
+        - status
+        - dmsUsed
+        - dmsLimit
+        - campaignsUsed
+        - campaignsLimit
+        - accountsUsed
+        - accountsLimit
+
+    WebhookAck:
+      type: object
+      properties:
+        received:
+          type: boolean
+      required: [received]

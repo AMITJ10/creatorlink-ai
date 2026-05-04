@@ -1,0 +1,310 @@
+You are a senior SaaS product architect, full-stack engineer, AI automation expert, and growth strategist.
+
+I want to build one complete AI SaaS app called CreatorLink AI.
+
+The app solves this problem:
+Instagram creators, coaches, food bloggers, course sellers, affiliate marketers, and small brands often post reels saying “comment LINK / GUIDE / PRICE and I will send it to your DM.” Manually sending links to every commenter is hectic, slow, and not scalable. CreatorLink AI will automatically detect keyword comments and send the correct link by DM using Meta’s official Instagram API.
+
+Main goal:
+Build a production-ready MVP that lets an Instagram professional account owner connect their account, create keyword campaigns, attach a destination link, and automatically send a DM when someone comments the matching keyword on a selected reel/post.
+
+Important constraints:
+Use official Meta APIs only.
+Do not use password-based Instagram bots, Selenium, browser automation, or scraping.
+Use free or low-cost tools first.
+Make the app simple enough for solo creators.
+Make it production-ready, secure, and scalable.
+Use TypeScript everywhere where possible.
+
+Recommended stack:
+Frontend: Next.js, TypeScript, Tailwind CSS.
+Backend: Cloudflare Workers with Hono.
+Database: Supabase PostgreSQL.
+Auth: Supabase Auth.
+AI: Gemini API or Cloudflare Workers AI for DM copy suggestions.
+Deployment: Cloudflare Workers and Cloudflare Pages.
+Payments: Stripe or Razorpay.
+Analytics: PostHog.
+Email: Resend.
+
+Build the app in these modules:
+
+1. Landing page
+Create a modern landing page for CreatorLink AI with:
+- Hero section
+- Problem statement
+- How it works
+- Use cases
+- Pricing section
+- FAQ
+- CTA buttons
+- Waitlist form
+- Creator-focused copy
+- Mobile responsive design
+
+Positioning:
+“Turn Instagram comments into DMs, leads, and sales automatically.”
+
+Target users:
+- Instagram creators
+- Food bloggers
+- Fitness coaches
+- Fashion influencers
+- Course creators
+- Affiliate marketers
+- D2C brands
+- Social media agencies
+
+2. Authentication
+Build signup/login using Supabase Auth.
+User should be able to:
+- Sign up with email/password
+- Login
+- Logout
+- View dashboard only after login
+
+3. Dashboard
+Dashboard should show:
+- Total campaigns
+- Total comments captured
+- Total DMs sent
+- Total link clicks
+- Conversion rate
+- Recent activity
+- Button to create new campaign
+
+4. Instagram account connection
+Create UI flow for connecting Instagram Professional account using Meta OAuth.
+Show connection status:
+- Not connected
+- Connected
+- Token expired
+- Permission missing
+
+Store:
+- user_id
+- instagram_account_id
+- page_id
+- access_token encrypted
+- token_expiry
+- connected_at
+
+Important:
+Do not store plain tokens without encryption.
+Add placeholder code/comments where Meta app credentials are required.
+
+5. Campaign creation
+User can create a campaign with:
+- Campaign name
+- Instagram post/reel ID
+- Trigger keyword, example: LINK, GUIDE, PRICE, RECIPE
+- Destination URL
+- Public comment reply text
+- DM message text
+- Status: active/inactive
+- Optional UTM parameters
+- Optional lead capture question
+
+Example campaign:
+Name: Free fitness guide
+Keyword: GUIDE
+Destination URL: https://example.com/fitness-guide
+Public reply: Sent! Please check your DM.
+DM: Hey {{first_name}}, here is the free guide you asked for: {{link}}
+
+6. Webhook receiver
+Create Cloudflare Worker endpoint:
+POST /webhooks/instagram
+
+It should:
+- Verify webhook signature
+- Parse incoming Instagram comment event
+- Identify comment text
+- Match comment keyword with active campaigns
+- Prevent duplicate replies for same comment ID
+- Queue DM sending job
+- Store event in database
+- Return 200 quickly
+
+Also create GET /webhooks/instagram for Meta webhook verification.
+
+7. DM sender
+Create backend logic to:
+- Send private reply / DM using official Meta endpoint
+- Personalize message with first name if available
+- Insert tracked short link
+- Respect rate limits
+- Retry failed sends
+- Store status:
+  pending
+  sent
+  failed
+  skipped_duplicate
+  permission_error
+
+8. Link tracking
+Create redirect endpoint:
+GET /r/:shortCode
+
+It should:
+- Look up original URL
+- Track click event
+- Store user agent, timestamp, campaign ID, country if available
+- Redirect to destination URL
+
+9. AI DM copy generator
+Create a feature where user enters:
+- Offer type
+- Target audience
+- Tone
+- Link purpose
+
+AI should generate:
+- 5 DM message options
+- 5 public reply options
+- 5 keyword suggestions
+- 3 follow-up message ideas
+
+Use this prompt internally:
+“Create short, friendly, non-spammy Instagram DM copy for a creator. The message should feel human, helpful, and clear. Avoid aggressive sales language. Keep it under 250 characters. Include CTA and placeholder {{link}}.”
+
+10. Campaign analytics
+For each campaign show:
+- Comments received
+- DMs sent
+- Failed DMs
+- Link clicks
+- Click-through rate
+- Top performing keyword
+- Best performing post
+- Daily chart
+
+11. Billing
+Create pricing plans:
+Free:
+- 1 Instagram account
+- 1 campaign
+- 100 DMs/month
+- Basic analytics
+
+Starter:
+- $19/month
+- 5 campaigns
+- 2,000 DMs/month
+- Link tracking
+- AI copy generator
+
+Pro:
+- $49/month
+- Unlimited campaigns
+- 15,000 DMs/month
+- Advanced analytics
+- Follow-up sequences
+
+Agency:
+- $149/month
+- 10 client accounts
+- White-label reports
+- Team access
+
+12. Admin panel
+Admin should see:
+- Total users
+- Active subscriptions
+- Total DMs sent
+- API errors
+- Failed campaigns
+- Abuse flags
+
+13. Database schema
+Create SQL schema for:
+users
+instagram_accounts
+campaigns
+comment_events
+dm_events
+short_links
+click_events
+subscriptions
+usage_limits
+audit_logs
+
+Use proper indexes:
+- user_id
+- campaign_id
+- instagram_comment_id
+- short_code
+- created_at
+
+14. Security
+Implement:
+- Webhook signature verification
+- Token encryption
+- Rate limiting
+- Input validation
+- URL validation
+- Duplicate event protection
+- Audit logs
+- Role-based access
+- No hardcoded secrets
+- Environment variables
+
+15. Compliance
+Add:
+- Privacy policy page
+- Terms page
+- Data deletion page
+- Instagram account disconnect option
+- User data export option
+- User data delete option
+
+16. Production deployment
+Give exact steps to deploy:
+- Create Supabase project
+- Run SQL migrations
+- Create Cloudflare Worker
+- Add environment variables
+- Deploy frontend
+- Configure Meta app
+- Add webhook callback URL
+- Test webhook verification
+- Test with Instagram professional account
+- Submit for Meta app review
+
+17. Testing
+Create tests for:
+- Keyword matching
+- Duplicate event prevention
+- Short link redirect
+- Campaign creation
+- Webhook verification
+- DM payload generation
+- Usage limit enforcement
+
+18. MVP launch plan
+Create 14-day launch plan:
+Day 1-2: Landing page and waitlist
+Day 3-5: Auth and dashboard
+Day 6-8: Campaign builder
+Day 9-10: Instagram webhook integration
+Day 11: Link tracking
+Day 12: AI copy generator
+Day 13: Billing
+Day 14: Beta launch with 20 creators
+
+19. Output format
+Give me:
+- Folder structure
+- Database schema
+- Frontend pages
+- Backend routes
+- Environment variables
+- Step-by-step coding plan
+- Deployment checklist
+- Testing checklist
+- Monetization plan
+- Growth plan
+- MVP scope
+- Future roadmap
+
+Build this as a serious SaaS, not a demo project.
