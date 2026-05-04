@@ -8,6 +8,7 @@ import {
   Link2,
   CreditCard,
   Settings,
+  Bug,
   LogOut,
   ChevronRight,
   Menu,
@@ -26,6 +27,7 @@ const NAV_ITEMS = [
   { href: "/links", label: "Links", icon: Link2 },
   { href: "/billing", label: "Billing", icon: CreditCard },
   { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/debug", label: "Developer", icon: Bug },
 ];
 
 function Sidebar({ onClose }: { onClose?: () => void }) {

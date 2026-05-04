@@ -4,20 +4,10 @@ import { db } from "@workspace/db";
 import { instagramAccountsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 import { ConnectInstagramAccountBody } from "@workspace/api-zod";
-import { randomUUID, createCipheriv, createDecipheriv, randomBytes } from "crypto";
+import { randomUUID } from "crypto";
+import { encryptToken } from "../lib/crypto";
 
 const router = Router();
-
-const ENCRYPTION_KEY = process.env.SESSION_SECRET
-  ? Buffer.from(process.env.SESSION_SECRET.padEnd(32, "0").slice(0, 32))
-  : randomBytes(32);
-
-function encryptToken(token: string): string {
-  const iv = randomBytes(16);
-  const cipher = createCipheriv("aes-256-cbc", ENCRYPTION_KEY, iv);
-  const encrypted = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
-  return iv.toString("hex") + ":" + encrypted.toString("hex");
-}
 
 function requireAuth(req: any, res: any, next: any) {
   const { userId } = getAuth(req);
@@ -50,11 +40,10 @@ router.get("/accounts", requireAuth, async (req: any, res) => {
 
 router.post("/accounts", requireAuth, async (req: any, res) => {
   const parsed = ConnectInstagramAccountBody.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "Invalid input" });
+  if (!parsed.success) { res.status(400).json({ error: "Invalid input" }); return; }
 
   try {
     const { accessToken, instagramAccountId, username, pageId, profilePicture } = parsed.data;
-
     const encrypted = encryptToken(accessToken);
 
     const [account] = await db

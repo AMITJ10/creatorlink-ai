@@ -17,7 +17,8 @@ router.get("/:shortCode", async (req, res) => {
       .where(eq(shortLinksTable.shortCode, shortCode));
 
     if (!link) {
-      return res.status(404).send("Link not found");
+      res.status(404).send("Link not found");
+      return;
     }
 
     // Track click

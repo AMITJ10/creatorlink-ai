@@ -20,6 +20,7 @@ import AiGeneratorPage from "@/pages/ai-generator";
 import LinksPage from "@/pages/links";
 import BillingPage from "@/pages/billing";
 import SettingsPage from "@/pages/settings";
+import DebugPage from "@/pages/debug";
 import Layout from "@/components/layout/Layout";
 
 const clerkPubKey = publishableKeyFromHost(
@@ -203,6 +204,9 @@ function ClerkProviderWithRoutes() {
           </Route>
           <Route path="/settings">
             <ProtectedRoute component={SettingsPage} />
+          </Route>
+          <Route path="/debug">
+            <ProtectedRoute component={DebugPage} />
           </Route>
 
           <Route component={NotFound} />

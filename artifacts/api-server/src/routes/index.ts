@@ -7,6 +7,8 @@ import aiRouter from "./ai";
 import linksRouter from "./links";
 import subscriptionsRouter from "./subscriptions";
 import webhooksRouter from "./webhooks";
+import debugRouter from "./debug";
+import authMetaRouter from "./auth-meta";
 
 const router: IRouter = Router();
 
@@ -18,5 +20,7 @@ router.use("/ai", aiRouter);
 router.use("/links", linksRouter);
 router.use("/subscriptions", subscriptionsRouter);
 router.use("/webhooks", webhooksRouter);
+router.use("/debug", debugRouter);
+router.use("/auth/meta", authMetaRouter);
 
 export default router;
