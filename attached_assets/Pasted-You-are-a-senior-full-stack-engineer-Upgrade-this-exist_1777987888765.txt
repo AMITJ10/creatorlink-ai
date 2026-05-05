@@ -1,0 +1,276 @@
+You are a senior full-stack engineer. Upgrade this existing CreatorLink AI app into a production-ready SaaS platform for Instagram comment-to-DM automation using official Meta APIs.
+
+CRITICAL RULES:
+- Use ONLY official Meta APIs (Instagram Graph API, Webhooks, OAuth)
+- DO NOT use scraping, Selenium, unofficial APIs, or login via username/password
+- Ensure zero OAuth bugs, proper token handling, and production stability
+- Code must be modular, scalable, and clean
+
+====================================================
+🎯 PRODUCT GOAL
+====================================================
+
+Creators connect their Instagram account, create keyword-based campaigns, and automatically send DMs when users comment on posts/reels.
+
+FLOW:
+Creator signs up
+→ Connects Instagram (OAuth)
+→ Creates campaign (keyword + post + link)
+→ User comments keyword
+→ Meta webhook triggers
+→ Backend sends DM from creator’s account
+→ Analytics updated
+
+====================================================
+🧱 ARCHITECTURE
+====================================================
+
+Backend: Node.js (Express)
+Database: PostgreSQL (or existing DB)
+Auth: JWT/session (reuse existing if present)
+Payments: Razorpay (India) OR Stripe fallback
+Queue: Optional async job (use simple queue or background task)
+
+====================================================
+🔐 1. AUTH + MULTI USER SYSTEM
+====================================================
+
+Create User model:
+- id
+- email
+- password_hash (if auth exists)
+- created_at
+
+Ensure:
+- Each request is scoped to user_id
+- No shared data between users
+
+====================================================
+📸 2. INSTAGRAM OAUTH (CRITICAL)
+====================================================
+
+Add routes:
+
+GET /auth/instagram/start
+→ Redirect to Meta OAuth
+
+GET /auth/instagram/callback
+→ Exchange code for access token
+
+Flow:
+1. Use Facebook Login (Business type)
+2. Request scopes:
+   instagram_basic
+   pages_show_list
+   pages_read_engagement
+   instagram_manage_comments
+   instagram_manage_messages (if needed)
+
+3. Exchange short-lived token → long-lived token
+
+4. Fetch:
+GET /me/accounts
+GET /{page_id}?fields=instagram_business_account
+
+Store in DB:
+
+Table: instagram_accounts
+- id
+- user_id
+- ig_account_id
+- page_id
+- access_token
+- token_expires_at
+- created_at
+
+IMPORTANT:
+- Encrypt access_token before storing
+- Add token refresh logic
+- Handle token expiry safely
+
+====================================================
+🔘 3. CONNECT INSTAGRAM BUTTON (FRONTEND)
+====================================================
+
+On dashboard:
+- Show “Connect Instagram”
+- If connected → show account username
+- If not → show connect button
+
+====================================================
+📦 4. CAMPAIGN SYSTEM
+====================================================
+
+Table: campaigns
+- id
+- user_id
+- ig_account_id
+- post_id
+- keyword
+- destination_url
+- dm_message_template
+- status (active/paused)
+- created_at
+
+Validation:
+- Keyword required
+- post_id required
+- user must own ig_account_id
+
+====================================================
+🌐 5. WEBHOOK SYSTEM (CRITICAL)
+====================================================
+
+Route:
+
+GET /webhooks/instagram
+→ Verify webhook using META_VERIFY_TOKEN
+
+POST /webhooks/instagram
+→ Handle events
+
+Logic:
+1. Respond 200 immediately
+2. Extract:
+   - comment_id
+   - text
+   - media_id
+   - ig_account_id
+
+3. Find user via ig_account_id
+4. Find active campaign:
+   WHERE post_id = media_id AND status = active
+
+5. Match keyword:
+   case insensitive
+
+6. Prevent duplicates:
+   Table: processed_comments
+   store comment_id
+
+7. Send DM using:
+POST /{comment_id}/private_replies
+
+8. Save event
+
+====================================================
+📊 6. ANALYTICS SYSTEM
+====================================================
+
+Table: events
+- id
+- user_id
+- campaign_id
+- comment_id
+- text
+- matched (true/false)
+- dm_sent (true/false)
+- error
+- created_at
+
+Dashboard:
+- total comments
+- matches
+- DMs sent
+- failed DMs
+
+====================================================
+💰 7. SUBSCRIPTION SYSTEM
+====================================================
+
+Table: subscriptions
+- id
+- user_id
+- plan (free/pro)
+- dm_limit
+- campaigns_limit
+- status
+- expires_at
+
+Enforce:
+- campaign creation limit
+- DM sending limit
+
+Example:
+FREE:
+- 1 campaign
+- 50 DMs/month
+
+PRO:
+- unlimited
+
+====================================================
+🚫 8. RATE LIMIT + META SAFETY
+====================================================
+
+- Do not send duplicate DMs
+- Add delay if needed
+- Handle Meta errors:
+  - 400
+  - 403
+  - token expired
+
+====================================================
+🔄 9. TOKEN REFRESH SYSTEM
+====================================================
+
+Cron job:
+- refresh tokens before expiry
+- alert user if expired
+
+====================================================
+🧪 10. DEBUG PANEL
+====================================================
+
+Add developer page:
+- show webhook logs
+- show last errors
+- show API responses
+
+====================================================
+🛡️ 11. SECURITY
+====================================================
+
+- Validate all inputs
+- Use HTTPS only
+- Protect routes with auth
+- Never expose tokens to frontend
+
+====================================================
+🚀 12. FINAL MVP FLOW TEST
+====================================================
+
+Test case:
+1. Connect Instagram
+2. Create campaign:
+   keyword = LINK
+3. Comment “LINK” on reel
+4. Verify:
+   - webhook received
+   - keyword matched
+   - DM sent
+   - analytics updated
+
+====================================================
+🧠 CODE QUALITY
+====================================================
+
+- Use services:
+  instagramService.js
+  webhookService.js
+  campaignService.js
+
+- Clean logs
+- Proper error handling
+- No blocking operations in webhook
+
+====================================================
+📁 OUTPUT EXPECTATION
+====================================================
+
+- Working backend routes
+- Working frontend button
+- DB schema updated
+- No OAuth errors
+- DM sending working
+- Fully production-ready code

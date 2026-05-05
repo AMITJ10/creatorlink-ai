@@ -1,6 +1,5 @@
 import { Router } from "express";
-import { createHmac } from "crypto";
-import { randomUUID } from "crypto";
+import { createHmac, randomUUID } from "crypto";
 import { db } from "@workspace/db";
 import {
   campaignsTable,
@@ -9,7 +8,7 @@ import {
   instagramAccountsTable,
   webhookLogsTable,
 } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import {
   doesKeywordMatch,
   sendInstagramPrivateReply,
@@ -17,6 +16,7 @@ import {
   resolveAccessToken,
 } from "../lib/meta";
 import { decryptToken } from "../lib/crypto";
+import { checkDmLimit, incrementDmsUsed } from "./subscriptions";
 import { logger } from "../lib/logger";
 
 const router = Router();
@@ -25,14 +25,14 @@ const VERIFY_TOKEN = process.env.META_VERIFY_TOKEN || "creatorlink_webhook_secre
 const APP_SECRET = process.env.META_APP_SECRET || "";
 const APP_URL = process.env.APP_BASE_URL || "https://example.com";
 
-// ── GET  /webhooks/instagram — Meta verification challenge ──────────────────
+// ── GET /webhooks/instagram — Meta verification challenge ───────────────────
 
 router.get("/instagram", (req, res) => {
   const mode = req.query["hub.mode"] as string;
   const token = req.query["hub.verify_token"] as string;
   const challenge = req.query["hub.challenge"] as string;
 
-  logger.info({ mode, token: token?.slice(0, 6) + "…" }, "Webhook verification attempt");
+  logger.info({ mode, token: token?.slice(0, 8) + "…" }, "Webhook verification attempt");
 
   if (mode === "subscribe" && token === VERIFY_TOKEN) {
     logger.info("✅ Webhook verified successfully");
@@ -40,32 +40,34 @@ router.get("/instagram", (req, res) => {
     return;
   }
 
-  logger.warn({ mode, token }, "Webhook verification FAILED — token mismatch");
+  logger.warn({ mode, receivedToken: token }, "❌ Webhook verification FAILED — token mismatch");
   res.status(403).send("Forbidden");
 });
 
 // ── POST /webhooks/instagram — Receive Meta events ─────────────────────────
 
 router.post("/instagram", async (req, res) => {
-  // Verify X-Hub-Signature-256 if APP_SECRET is configured
+  // Verify X-Hub-Signature-256 against APP_SECRET
   const signature = req.headers["x-hub-signature-256"] as string | undefined;
   let signatureValid: boolean | null = null;
 
   if (APP_SECRET && signature) {
-    const rawBody: Buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body));
+    const rawBody: Buffer = Buffer.isBuffer(req.body)
+      ? req.body
+      : Buffer.from(JSON.stringify(req.body));
     const expected = "sha256=" + createHmac("sha256", APP_SECRET).update(rawBody).digest("hex");
     signatureValid = signature === expected;
     if (!signatureValid) {
-      logger.warn({ signature, expected }, "Invalid webhook signature — rejecting");
+      logger.warn("❌ Invalid webhook signature — rejecting");
       res.status(403).json({ error: "Invalid signature" });
       return;
     }
   }
 
-  // Respond immediately to Meta (must be fast)
+  // Always respond 200 immediately — Meta requires fast response
   res.json({ received: true });
 
-  // Parse body (may be raw Buffer if Content-Type is application/json)
+  // Parse body (raw Buffer when content-type is application/json)
   let body: any;
   try {
     body = Buffer.isBuffer(req.body) ? JSON.parse(req.body.toString()) : req.body;
@@ -74,10 +76,8 @@ router.post("/instagram", async (req, res) => {
     return;
   }
 
-  logger.info({ object: body?.object, entryCount: body?.entry?.length }, "Webhook received");
+  logger.info({ object: body?.object, entries: body?.entry?.length }, "Webhook received");
 
-  // Log raw payload for debugging
-  const logId = randomUUID();
   const entries = body?.entry ?? [];
   let commentsFound = 0;
   let campaignsMatched = 0;
@@ -85,11 +85,14 @@ router.post("/instagram", async (req, res) => {
 
   try {
     for (const entry of entries) {
-      const changes = entry?.changes ?? [];
+      // entry.id is the IG Business Account ID that received the event
+      const igAccountId: string | undefined = entry?.id;
+      const changes: any[] = entry?.changes ?? [];
+
       for (const change of changes) {
         if (change.field !== "comments") continue;
         commentsFound++;
-        const matched = await processCommentEvent(change.value);
+        const matched = await processCommentEvent(change.value, igAccountId);
         if (matched) campaignsMatched++;
       }
     }
@@ -98,13 +101,13 @@ router.post("/instagram", async (req, res) => {
     errorMessage = err.message;
   }
 
-  // Store webhook log
+  // Log raw payload for the debug panel
   try {
     await db.insert(webhookLogsTable).values({
-      id: logId,
+      id: randomUUID(),
       source: "meta",
       rawPayload: body as any,
-      signatureValid: signatureValid,
+      signatureValid,
       commentsFound: String(commentsFound),
       campaignsMatched: String(campaignsMatched),
       errorMessage: errorMessage ?? null,
@@ -116,22 +119,25 @@ router.post("/instagram", async (req, res) => {
 
 // ── Comment event processor ─────────────────────────────────────────────────
 
-async function processCommentEvent(value: any): Promise<boolean> {
+async function processCommentEvent(
+  value: any,
+  igAccountIdFromEntry: string | undefined,
+): Promise<boolean> {
   const commentId: string | undefined = value?.id;
   const rawText: string | undefined = value?.text;
-  // mediaId is the post/reel ID the comment was made on
+  // mediaId: the post/reel that was commented on
   const mediaId: string | undefined = value?.media?.id ?? value?.post_id ?? value?.media_id;
   const fromId: string | undefined = value?.from?.id;
   const fromName: string = value?.from?.name ?? value?.from?.username ?? "";
 
   if (!commentId || !rawText) {
-    logger.debug({ value }, "Skipping comment event — missing commentId or text");
+    logger.debug({ value }, "Skipping — missing commentId or text");
     return false;
   }
 
-  logger.info({ commentId, mediaId, fromId, text: rawText.slice(0, 50) }, "Processing comment event");
+  logger.info({ commentId, mediaId, fromId, text: rawText.slice(0, 60) }, "Processing comment");
 
-  // ── 1. Duplicate check ────────────────────────────────────────────────────
+  // ── 1. Duplicate protection ───────────────────────────────────────────────
   const existing = await db
     .select({ id: commentEventsTable.id })
     .from(commentEventsTable)
@@ -142,20 +148,47 @@ async function processCommentEvent(value: any): Promise<boolean> {
     return false;
   }
 
-  // ── 2. Find matching active campaign ──────────────────────────────────────
-  const allActiveCampaigns = await db
-    .select()
-    .from(campaignsTable)
-    .where(eq(campaignsTable.status, "active"));
+  // ── 2. Multi-user account routing ─────────────────────────────────────────
+  // Look up which instagram_account owns this IG Business Account ID.
+  // This is the critical step for multi-user support.
+  let igAccount: typeof instagramAccountsTable.$inferSelect | undefined;
 
-  // Match by postId + keyword. Fall back to keyword-only if no postId (for testing).
-  let matchingCampaign = allActiveCampaigns.find(
+  if (igAccountIdFromEntry) {
+    const [found] = await db
+      .select()
+      .from(instagramAccountsTable)
+      .where(eq(instagramAccountsTable.instagramAccountId, igAccountIdFromEntry));
+    igAccount = found;
+  }
+
+  // ── 3. Find matching active campaign ─────────────────────────────────────
+  let campaigns;
+  if (igAccount) {
+    // Scoped to the account owner — multi-user safe
+    campaigns = await db
+      .select()
+      .from(campaignsTable)
+      .where(
+        and(
+          eq(campaignsTable.status, "active"),
+          eq(campaignsTable.userId, igAccount.userId),
+        ),
+      );
+  } else {
+    // Fallback: search all active campaigns (for dev/testing without a linked account)
+    campaigns = await db
+      .select()
+      .from(campaignsTable)
+      .where(eq(campaignsTable.status, "active"));
+  }
+
+  // Match by postId + keyword. Fall back to keyword-only when no mediaId (testing).
+  let matchingCampaign = campaigns.find(
     (c) => c.postId === mediaId && doesKeywordMatch(rawText, c.keyword),
   );
 
-  // Fallback: keyword-only match (useful for dev/testing without real mediaId)
   if (!matchingCampaign && !mediaId) {
-    matchingCampaign = allActiveCampaigns.find((c) => doesKeywordMatch(rawText, c.keyword));
+    matchingCampaign = campaigns.find((c) => doesKeywordMatch(rawText, c.keyword));
   }
 
   if (!matchingCampaign) {
@@ -163,28 +196,57 @@ async function processCommentEvent(value: any): Promise<boolean> {
     return false;
   }
 
-  logger.info({ campaignId: matchingCampaign.id, keyword: matchingCampaign.keyword }, "Campaign matched");
+  logger.info(
+    { campaignId: matchingCampaign.id, keyword: matchingCampaign.keyword, userId: matchingCampaign.userId },
+    "Campaign matched",
+  );
 
-  // ── 3. Resolve access token ────────────────────────────────────────────────
+  // ── 4. DM limit enforcement ───────────────────────────────────────────────
+  const limitCheck = await checkDmLimit(matchingCampaign.userId);
+  if (!limitCheck.allowed) {
+    logger.warn(
+      { userId: matchingCampaign.userId, used: limitCheck.used, limit: limitCheck.limit },
+      "⚠️  DM limit reached — skipping DM send",
+    );
+    // Still record the comment event, but skip the DM
+    await db.insert(commentEventsTable).values({
+      id: randomUUID(),
+      campaignId: matchingCampaign.id,
+      userId: matchingCampaign.userId,
+      instagramCommentId: commentId,
+      commenterUserId: fromId ?? null,
+      commenterUsername: fromName || null,
+      commentText: rawText,
+      postId: mediaId ?? matchingCampaign.postId,
+      matchedKeyword: matchingCampaign.keyword,
+    });
+    await db
+      .update(campaignsTable)
+      .set({ commentsCount: matchingCampaign.commentsCount + 1, updatedAt: new Date() })
+      .where(eq(campaignsTable.id, matchingCampaign.id));
+    return true;
+  }
+
+  // ── 5. Resolve access token ───────────────────────────────────────────────
   let accessToken: string | null = null;
 
-  if (matchingCampaign.instagramAccountId) {
-    const [igAccount] = await db
-      .select({ accessTokenEncrypted: instagramAccountsTable.accessTokenEncrypted })
-      .from(instagramAccountsTable)
-      .where(eq(instagramAccountsTable.id, matchingCampaign.instagramAccountId));
+  // Prefer the account linked to this campaign
+  const accountToUse = igAccount ?? (matchingCampaign.instagramAccountId
+    ? await db
+        .select()
+        .from(instagramAccountsTable)
+        .where(eq(instagramAccountsTable.id, matchingCampaign.instagramAccountId))
+        .then((r) => r[0])
+    : undefined);
 
-    if (igAccount) {
-      accessToken = resolveAccessToken(igAccount.accessTokenEncrypted, decryptToken);
-    }
+  if (accountToUse) {
+    accessToken = resolveAccessToken(accountToUse.accessTokenEncrypted, decryptToken);
   }
-
-  // Fall back to global env token
   if (!accessToken) {
-    accessToken = resolveAccessToken(null, decryptToken);
+    accessToken = resolveAccessToken(null, decryptToken); // env fallback
   }
 
-  // ── 4. Record comment event ───────────────────────────────────────────────
+  // ── 6. Record comment event ───────────────────────────────────────────────
   const commentEventId = randomUUID();
   await db.insert(commentEventsTable).values({
     id: commentEventId,
@@ -198,13 +260,12 @@ async function processCommentEvent(value: any): Promise<boolean> {
     matchedKeyword: matchingCampaign.keyword,
   });
 
-  // Increment campaign comment count
   await db
     .update(campaignsTable)
     .set({ commentsCount: matchingCampaign.commentsCount + 1, updatedAt: new Date() })
     .where(eq(campaignsTable.id, matchingCampaign.id));
 
-  // ── 5. Build DM message ───────────────────────────────────────────────────
+  // ── 7. Build DM message ───────────────────────────────────────────────────
   const shortLink = matchingCampaign.shortCode
     ? `${APP_URL}/r/${matchingCampaign.shortCode}`
     : matchingCampaign.destinationUrl;
@@ -214,36 +275,49 @@ async function processCommentEvent(value: any): Promise<boolean> {
     .replace(/\{\{first_name\}\}/gi, firstName)
     .replace(/\{\{link\}\}/gi, shortLink);
 
-  // ── 6. Send public comment reply (optional) ────────────────────────────────
+  // ── 8. Send public comment reply (optional, non-fatal) ───────────────────
   if (matchingCampaign.publicReplyText && accessToken) {
     try {
-      const replyResult = await sendInstagramPublicReply(commentId, matchingCampaign.publicReplyText, accessToken);
-      if (!replyResult.success) {
-        logger.warn({ commentId, err: replyResult.error }, "Public reply failed (non-fatal)");
+      const result = await sendInstagramPublicReply(
+        commentId,
+        matchingCampaign.publicReplyText,
+        accessToken,
+      );
+      if (!result.success) {
+        logger.warn({ commentId, err: result.error }, "Public reply failed (non-fatal)");
       }
     } catch (err: any) {
       logger.warn({ err: err.message }, "Public reply threw (non-fatal)");
     }
   }
 
-  // ── 7. Send private reply / DM ────────────────────────────────────────────
-  // commentId = the Instagram comment ID needed by the private_replies endpoint
-  await sendDm(matchingCampaign, commentEventId, commentId, fromId, dmText, accessToken);
+  // ── 9. Send private DM via private_replies endpoint ───────────────────────
+  await sendDm({
+    campaign: matchingCampaign,
+    commentEventId,
+    igCommentId: commentId,
+    recipientId: fromId,
+    messageText: dmText,
+    accessToken,
+  });
 
   return true;
 }
 
-async function sendDm(
-  campaign: any,
-  commentEventId: string,
-  igCommentId: string,
-  recipientId: string | undefined,
-  messageText: string,
-  accessToken: string | null,
-) {
+// ── DM sender ────────────────────────────────────────────────────────────────
+
+async function sendDm(opts: {
+  campaign: any;
+  commentEventId: string;
+  igCommentId: string;
+  recipientId: string | undefined;
+  messageText: string;
+  accessToken: string | null;
+}) {
+  const { campaign, commentEventId, igCommentId, recipientId, messageText, accessToken } = opts;
   const dmEventId = randomUUID();
 
-  // Persist dm_event in pending state
+  // Record DM as pending
   await db.insert(dmEventsTable).values({
     id: dmEventId,
     campaignId: campaign.id,
@@ -256,26 +330,16 @@ async function sendDm(
   });
 
   if (!accessToken) {
-    logger.warn({ dmEventId }, "No access token available — marking DM as permission_error");
+    logger.warn({ dmEventId }, "No access token — marking as permission_error");
     await db
       .update(dmEventsTable)
-      .set({ status: "permission_error", errorMessage: "No META_ACCESS_TOKEN configured" })
-      .where(eq(dmEventsTable.id, dmEventId));
-    return;
-  }
-
-  if (!recipientId) {
-    logger.warn({ dmEventId }, "No recipientId in webhook payload — cannot send DM");
-    await db
-      .update(dmEventsTable)
-      .set({ status: "failed", errorMessage: "No recipient user ID in webhook payload" })
+      .set({ status: "permission_error", errorMessage: "No META_ACCESS_TOKEN configured. Add to Replit Secrets or connect your Instagram account." })
       .where(eq(dmEventsTable.id, dmEventId));
     return;
   }
 
   try {
-    // Instagram private replies: POST /{ig-comment-id}/private_replies
-    // Requires the original comment ID (NOT the recipient's user ID)
+    // POST /{ig-comment-id}/private_replies — official Meta endpoint
     const result = await sendInstagramPrivateReply(igCommentId, messageText, accessToken);
 
     if (result.success) {
@@ -283,17 +347,25 @@ async function sendDm(
         .update(dmEventsTable)
         .set({ status: "sent", sentAt: new Date() })
         .where(eq(dmEventsTable.id, dmEventId));
+
       await db
         .update(campaignsTable)
         .set({ dmsSentCount: campaign.dmsSentCount + 1, updatedAt: new Date() })
         .where(eq(campaignsTable.id, campaign.id));
-      logger.info({ dmEventId, recipientId }, "✅ DM sent successfully");
+
+      // Track DM usage against the user's subscription limit
+      await incrementDmsUsed(campaign.userId);
+
+      logger.info({ dmEventId, igCommentId }, "✅ Private reply sent");
     } else {
-      const errMsg = result.error || "Meta API returned failure";
-      logger.error({ dmEventId, recipientId, err: errMsg, code: result.code }, "❌ DM failed");
+      const errMsg = (result.error || "Meta API returned failure").slice(0, 500);
+      logger.error({ dmEventId, igCommentId, err: errMsg, code: result.code }, "❌ Private reply failed");
+
+      // Mark as permission_error for auth failures (code 10 = permission denied)
+      const status = result.code === 10 || result.code === 200 ? "permission_error" : "failed";
       await db
         .update(dmEventsTable)
-        .set({ status: "failed", errorMessage: errMsg.slice(0, 500) })
+        .set({ status, errorMessage: errMsg })
         .where(eq(dmEventsTable.id, dmEventId));
     }
   } catch (err: any) {
