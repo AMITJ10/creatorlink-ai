@@ -1,0 +1,175 @@
+Integrate official Meta Instagram automation into this existing CreatorLink AI app.
+
+Current goal:
+Turn this app into an Instagram comment-to-DM automation tool. A creator should connect Instagram, create a campaign with keyword like LINK, select a Reel/Post, set a destination link and DM message, then when someone comments that keyword on that Reel/Post, the backend should receive Meta webhook event and send a private reply/DM using official Meta Instagram API.
+
+Important:
+Use only official Meta APIs. Do not use Instagram username/password login, scraping, Selenium, browser automation, unofficial Instagram APIs, or fake session cookies.
+
+Build these missing features:
+
+1. Add Meta environment variables
+Create/update .env.example with:
+META_APP_ID=
+META_APP_SECRET=
+META_VERIFY_TOKEN=
+META_ACCESS_TOKEN=
+META_PAGE_ID=
+META_IG_ACCOUNT_ID=
+META_GRAPH_API_VERSION=v20.0
+APP_BASE_URL=https://asset-manager--amitjadhav7383.replit.app
+
+2. Add webhook verification route
+Add GET /webhooks/instagram.
+It must read:
+hub.mode
+hub.verify_token
+hub.challenge
+
+If mode is subscribe and verify token matches process.env.META_VERIFY_TOKEN, return hub.challenge with 200.
+Otherwise return 403.
+
+3. Add webhook receiver route
+Add POST /webhooks/instagram.
+It must:
+- return 200 quickly to Meta
+- log full payload for debugging
+- safely extract comment ID, comment text, media/post/reel ID, Instagram account ID, username if available
+- ignore invalid events
+- process only comment events
+
+4. Add campaign database model/table
+Add campaign storage with fields:
+id
+userId
+instagramAccountId
+postId
+keyword
+destinationUrl
+dmMessage
+publicReply
+status
+createdAt
+updatedAt
+
+5. Add webhook event database model/table
+Store:
+id
+campaignId
+commentId
+commentText
+mediaId
+instagramUserId
+matchedKeyword
+dmStatus
+dmError
+createdAt
+
+6. Add duplicate protection
+Before processing any comment, check if commentId already exists.
+If already processed, skip it.
+This prevents duplicate DMs from Meta webhook retries.
+
+7. Add keyword matching helper
+Create normalizeText(text):
+- trim
+- lowercase
+- remove extra spaces
+
+Create doesKeywordMatch(commentText, keyword):
+- match exact keyword or keyword inside comment
+Example:
+"link" should match "LINK", "send link", "please send link".
+
+8. Add Meta private reply function
+Create sendInstagramPrivateReply(commentId, message).
+
+Use endpoint:
+POST https://graph.facebook.com/{version}/{commentId}/private_replies
+
+Headers:
+Authorization: Bearer META_ACCESS_TOKEN
+Content-Type: application/json
+
+Body:
+{
+  "message": "..."
+}
+
+Add proper error handling and log Meta API response.
+
+9. Add campaign matching logic
+When webhook comment arrives:
+- find active campaign where postId/mediaId matches incoming media ID
+- check keyword match
+- build final DM message by replacing {{link}} with destinationUrl
+- send private reply
+- save dmStatus as sent or failed
+
+Example DM template:
+"Hey, here is your link: {{link}}"
+
+10. Add campaign UI connection
+In dashboard, allow creator to create campaign with:
+- Campaign name
+- Instagram post/reel ID
+- Keyword
+- Destination URL
+- DM message template
+- Active/Paused status
+
+11. Add analytics UI
+Show:
+- total comments received
+- keyword matches
+- DMs sent
+- failed DMs
+- duplicate comments skipped
+- latest comment events
+
+12. Add test/debug page
+Create admin/debug page or developer panel showing:
+- webhook URL:
+https://asset-manager--amitjadhav7383.replit.app/webhooks/instagram
+- verify token value from env masked
+- latest webhook payload logs
+- latest Meta API errors
+
+13. Add OAuth later but prepare structure now
+Do not fully depend on hardcoded test token forever.
+Create placeholder routes:
+GET /auth/meta/start
+GET /auth/meta/callback
+
+For now, keep token from env working for MVP.
+Later this should be upgraded to proper Meta OAuth login, long-lived token storage, page selection, and Instagram account selection.
+
+14. Required Meta permissions notes
+Add comments in code/docs that this app will need permissions such as:
+instagram_basic
+instagram_manage_comments or the latest equivalent comment management permission
+pages_show_list
+pages_read_engagement
+instagram_manage_messages if private replies require messaging access
+
+15. Production safety
+- Never expose access tokens to frontend
+- Validate env variables on server startup
+- Add clear console errors if required env vars are missing
+- Keep webhook route public
+- Keep dashboard protected if auth already exists
+- Use current app framework and database setup
+- Keep code clean, modular, and production-ready
+
+Final MVP success flow:
+Creator creates campaign:
+Keyword = LINK
+Post/Reel ID = selected media ID
+DM message = Here is your link: {{link}}
+
+User comments LINK on that reel.
+Meta sends webhook to /webhooks/instagram.
+Backend verifies keyword.
+Backend sends private reply through Meta API.
+Backend stores analytics.
+Dashboard shows comment received and DM sent.
